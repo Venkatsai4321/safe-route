@@ -74,7 +74,10 @@ async function run() {
 
     await runProbe('auth', async () => {
       await landing.tapSignIn();
-      await login.enterDemoMode();
+      const hasEmail = await login.isDisplayed(login.emailInput, 5000);
+      if (!hasEmail) throw new Error('Login email input missing in Android APK');
+      await login.goBackToLanding();
+      await landing.tapDemoMode();
       const loaded = await dashboard.isLoaded();
       if (!loaded) throw new Error('Dashboard did not load after Demo login');
     });

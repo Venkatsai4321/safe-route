@@ -80,7 +80,10 @@ async function run() {
     // 2. Landing -> Login -> Demo Auth
     await recordProbe('auth', async () => {
       await landing.goToSignIn();
-      await login.enterDemoMode();
+      const hasEmail = await login.exists(login.emailInput, 5000);
+      if (!hasEmail) throw new Error('Login email input missing');
+      await login.goBackToLanding();
+      await landing.startDemoMode();
       const hasHero = await dashboard.exists(dashboard.heroSection, 8000);
       if (!hasHero) throw new Error('Dashboard did not render after Demo Mode entry');
     });

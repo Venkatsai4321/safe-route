@@ -6,7 +6,7 @@ export class LoginMobilePage extends BaseMobilePage {
   demoBtn = "//button[contains(., 'Instant Demo Mode')]";
   backBtn = "//button[contains(., 'Back to Home')]";
 
-  async enterDemoMode() {
-    await this.click(this.demoBtn);
+  async goBackToLanding() {
+    await this.click(this.backBtn);
   }
 }

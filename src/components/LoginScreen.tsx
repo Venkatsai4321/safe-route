@@ -7,16 +7,11 @@ import {
   Moon,
   Phone,
   ShieldCheck,
-  Sparkles,
   Sun,
   User,
 } from 'lucide-react';
 import { getTranslations, LANGUAGE_OPTIONS } from '../i18n/translations';
-import {
-  registerUser,
-  signInDemoUser,
-  signInUser,
-} from '../services/dataService';
+import { registerUser, signInUser } from '../services/dataService';
 import { isFirebaseConfigured } from '../services/firebase';
 import { getPlatformLabel } from '../services/platformService';
 import type { AppPreferences, LanguageCode } from '../types/saferoute';
@@ -380,43 +375,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
             </form>
 
-            <div
-              style={{
-                margin: '14px 0',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                color: 'var(--text-muted)',
-                fontSize: 11,
-              }}
-            >
-              <div
-                style={{
-                  flex: 1,
-                  height: 1,
-                  background: 'var(--border-subtle)',
-                }}
-              />
-              <span>OR</span>
-              <div
-                style={{
-                  flex: 1,
-                  height: 1,
-                  background: 'var(--border-subtle)',
-                }}
-              />
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-safe"
-              style={{ width: '100%' }}
-              onClick={() => signInDemoUser()}
-            >
-              <Sparkles size={16} />
-              {t.demoModeBtn}
-            </button>
-
             {!isFirebaseConfigured && (
               <p
                 style={{
@@ -431,8 +389,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 }}
               >
                 Firebase keys are not set yet in <code>.env</code>. Use Instant
-                Demo Mode right now, or add your Firebase config to enable live
-                Auth &amp; Firestore sync.
+                Demo Mode on the Home page, or add your Firebase config to
+                enable live Auth &amp; Firestore sync.
               </p>
             )}
           </div>
