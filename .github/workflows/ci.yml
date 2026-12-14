@@ -27,7 +27,7 @@ jobs:
           node-version: '24'
       - run: npm install && cd functions && npm install && npm run build
       - run: cd "Vulnerability Test Results" && npm install && npm run generate
-      - run: NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/run-ci-suite.mjs unit-api
+      - run: node scripts/run-ci-suite.mjs unit-api
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -46,8 +46,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm install && npx tsc --noEmit
-      - run: cd "Vulnerability Test Results" && npm install
-      - run: NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/run-ci-suite.mjs validation
+      - run: node scripts/run-ci-suite.mjs validation
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -117,7 +116,7 @@ jobs:
           npm run android:sync
           cd android && chmod +x gradlew && ./gradlew assembleDebug && cd ..
           cd appium-automation && npm install && cd ..
-          NODE_PATH="./appium-automation/node_modules" node scripts/run-ci-suite.mjs appium-android-apk
+          node scripts/run-ci-suite.mjs appium-android-apk
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -142,7 +141,6 @@ jobs:
         run: |
           npm install
           VITE_BASE_PATH=/safe-route/ npm run build
-          cd "Vulnerability Test Results" && npm install && cd ..
           npx vite preview --port 4173 --base /safe-route/ > /tmp/load-preview.log 2>&1 &
           PREVIEW_PID=$!
           for i in $(seq 1 15); do
@@ -151,7 +149,7 @@ jobs:
             fi
             sleep 1
           done
-          LOAD_TARGET_URL="http://127.0.0.1:4173/safe-route/" NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/run-ci-suite.mjs load-performance
+          LOAD_TARGET_URL="http://127.0.0.1:4173/safe-route/" node scripts/run-ci-suite.mjs load-performance
           kill $PREVIEW_PID 2>/dev/null || true
       - uses: actions/upload-artifact@v7
         if: always()
@@ -178,8 +176,7 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
         run: npm install && npm run build
-      - run: cd "Vulnerability Test Results" && npm install
-      - run: NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/run-ci-suite.mjs deployment-status
+      - run: node scripts/run-ci-suite.mjs deployment-status
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -239,8 +236,7 @@ jobs:
           if [ -d "downloaded-artifacts/appium-results/ci-artifacts/appium-android-apk" ]; then
             cp -r downloaded-artifacts/appium-results/ci-artifacts/appium-android-apk/* ci-artifacts/appium-android-apk/ 2>/dev/null || true
           fi
-          cd "Vulnerability Test Results" && npm install && cd ..
-          NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/compile-master-report.mjs
+          node scripts/compile-master-report.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

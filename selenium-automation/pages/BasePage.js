@@ -13,7 +13,15 @@ export class BasePage {
 
   async waitAndClick(locator) {
     const el = await waitVisible(this.driver, locator);
-    await el.click();
+    await this.driver.executeScript(
+      "arguments[0].scrollIntoView({block:'center', inline:'nearest'});",
+      el,
+    );
+    try {
+      await el.click();
+    } catch {
+      await this.driver.executeScript('arguments[0].click();', el);
+    }
     return el;
   }
 

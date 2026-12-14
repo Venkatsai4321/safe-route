@@ -115,6 +115,7 @@ async function run() {
     await recordProbe('forms', async () => {
       await dashboard.navigateTab('Alerts');
       const opened = await alerts.openReportModal();
+      await alerts.closeReportModal();
       if (!opened) throw new Error('Alert Report modal failed to open');
     });
 

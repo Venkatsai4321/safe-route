@@ -101,6 +101,16 @@ export function estimateTravelModes(
   };
 }
 
+async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 4000): Promise<Response> {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(id);
+  }
+}
+
 export async function searchPlaces(query: string): Promise<GeocodedPlace[]> {
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
@@ -110,7 +120,7 @@ export async function searchPlaces(query: string): Promise<GeocodedPlace[]> {
   )}&limit=5&addressdetails=1`;
 
   try {
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return [];
@@ -135,7 +145,7 @@ export async function reverseGeocode(coords: LatLng): Promise<string> {
   const fallback = `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.lat}&lon=${coords.lng}`;
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return fallback;
@@ -322,7 +332,7 @@ export async function fetchCandidateRoutes(
 
   try {
     const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson&alternatives=true&steps=false`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (res.ok) {
       const json = (await res.json()) as {
         routes?: Array<{
