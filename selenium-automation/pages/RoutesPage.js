@@ -12,7 +12,7 @@ export class RoutesPage extends BasePage {
   }
 
   async hasTravelDetails() {
-    return this.exists(this.travelDetailsHeading, 8000);
+    return this.exists(this.travelDetailsHeading, 20000);
   }
 
   async startSafeTrip() {
