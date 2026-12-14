@@ -13,18 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Stage 1 - Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Stage 2 - Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Stage 3 & 4 - Setup Android SDK & Build Web + APK
         run: |
@@ -67,7 +67,7 @@ jobs:
 
       - name: Stage 18 - Upload Android Test Results Artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-appium-e2e-results
           path: appium-automation/Test Results/
@@ -83,7 +83,7 @@ jobs:
 
       - name: Publish Reports Artifact for History
         if: always() && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-historical-reports-build-${{ github.run_number }}
           path: gh-pages-reports/
