@@ -9,3 +9,11 @@ functions/.env
 android/app/build
 android/.gradle
 android/local.properties
+Test Results
+selenium-automation/node_modules
+appium-automation/node_modules
+appium-automation/Test Results
+Vulnerability Test Results/node_modules
+gh-pages-reports
+ci-artifacts
+downloaded-artifacts

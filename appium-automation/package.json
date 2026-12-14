@@ -1,0 +1,14 @@
+{
+  "name": "saferoute-appium-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Appium UiAutomator2 End-to-End Android Automation Framework for SafeRoute",
+  "scripts": {
+    "test:android": "node runners/runAndroidE2E.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "webdriverio": "^9.4.0"
+  }
+}

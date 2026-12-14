@@ -1,0 +1,114 @@
+name: Deploy to GitHub Pages & Live Selenium E2E
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Stage 1 - Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Stage 2 - Setup Node.js & Install Dependencies
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Root Dependencies
+        run: npm install
+
+      - name: Stage 3 & 4 - Typecheck & Build for GitHub Pages
+        env:
+          VITE_BASE_PATH: /safe-route/
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+        run: npm run build
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Stage 5 - Deploy to GitHub Pages
+        if: github.event_name != 'pull_request'
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  live-selenium-e2e:
+    needs: build-and-deploy
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Chrome for Headless Selenium
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Stage 6 & 7 - Wait & Verify Live Deployment
+        env:
+          BASE_URL: ${{ needs.build-and-deploy.outputs.page_url || format('https://{0}.github.io/safe-route/', github.repository_owner) }}
+        run: |
+          echo "Verifying live deployment at $BASE_URL"
+          for i in $(seq 1 12); do
+            STATUS=$(curl -s -o /tmp/page.html -w "%{http_code}" "$BASE_URL")
+            if [ "$STATUS" = "200" ] && grep -qi "SafeRoute" /tmp/page.html; then
+              echo "Deployment verified HTTP 200!"
+              break
+            fi
+            echo "Attempt $i: HTTP $STATUS - waiting 5s..."
+            sleep 5
+          done
+          STATUS=$(curl -s -o /tmp/page.html -w "%{http_code}" "$BASE_URL")
+          test "$STATUS" = "200"
+
+      - name: Stage 8-10 - Run Selenium Live E2E & Generate Excel/HTML Reports
+        env:
+          BASE_URL: ${{ needs.build-and-deploy.outputs.page_url || format('https://{0}.github.io/safe-route/', github.repository_owner) }}
+          HEADLESS: 'true'
+        run: |
+          cd selenium-automation
+          npm install
+          npm run test:live
+
+      - name: Stage 11 - Upload Selenium Test Results & Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-live-e2e-results
+          path: Test Results/
+          retention-days: 30
+
+      - name: Stage 12 - Publish GitHub Actions Summary
+        if: always()
+        run: |
+          if [ -f "Test Results/Summary/summary.md" ]; then
+            cat "Test Results/Summary/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "# Selenium Live E2E failed before summary generation" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,0 +1,14 @@
+{
+  "name": "saferoute-selenium-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Live GitHub Pages Selenium WebDriver E2E Automation Framework for SafeRoute",
+  "scripts": {
+    "test:live": "node tests/runAllTests.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "selenium-webdriver": "^4.25.0"
+  }
+}
