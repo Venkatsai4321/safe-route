@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "699426787326",
+    "project_id": "saferoute-6a1bf",
+    "storage_bucket": "saferoute-6a1bf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:699426787326:android:4c9bbfd58b6ada4ae6faaf",
+        "android_client_info": {
+          "package_name": "com.saferoute.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "699426787326-iqqe2vh8m640fibroqp9pdoo3sj09vl9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyANOZLq1DH9bI5BtusvCUMqDIYM9cNeEr0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "699426787326-iqqe2vh8m640fibroqp9pdoo3sj09vl9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
