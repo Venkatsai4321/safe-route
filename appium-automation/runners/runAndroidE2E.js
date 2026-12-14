@@ -107,6 +107,7 @@ async function run() {
     await runProbe('alerts', async () => {
       await dashboard.tapBottomTab('Alerts');
       const ok = await alerts.openReportSheet();
+      await alerts.closeReportSheet();
       if (!ok) throw new Error('Alert Report modal failed on Android');
     });
 

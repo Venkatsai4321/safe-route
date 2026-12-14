@@ -137,7 +137,7 @@ jobs:
       - name: Build Bundle & Run 100-VU Baseline Load Benchmark
         env:
           LOAD_VUS: '100'
-          LOAD_DURATION_SEC: '15'
+          LOAD_DURATION_SEC: '60'
         run: |
           npm install
           VITE_BASE_PATH=/safe-route/ npm run build
