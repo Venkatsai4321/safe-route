@@ -19,9 +19,12 @@ function assertFileExists(relPath) {
 }
 
 async function runLoadBenchmark(targetUrl, vus, durationSec) {
-  const latencies = [];
   let totalRequests = 0;
   let failedRequests = 0;
+  let measuredCount = 0;
+  let sumMs = 0;
+  let minMs = Infinity;
+  let maxMs = 0;
   const endAt = Date.now() + durationSec * 1000;
   const startedAt = Date.now();
 
@@ -36,7 +39,11 @@ async function runLoadBenchmark(targetUrl, vus, durationSec) {
       } catch {
         failedRequests += 1;
       } finally {
-        latencies.push(Date.now() - t0);
+        const dt = Date.now() - t0;
+        measuredCount += 1;
+        sumMs += dt;
+        if (dt < minMs) minMs = dt;
+        if (dt > maxMs) maxMs = dt;
       }
     }
   });
@@ -44,13 +51,9 @@ async function runLoadBenchmark(targetUrl, vus, durationSec) {
   await Promise.all(workers);
   const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000);
   const rps = Number((totalRequests / elapsedSec).toFixed(2));
-  const avgMs = Number(
-    (
-      latencies.reduce((a, b) => a + b, 0) / Math.max(1, latencies.length)
-    ).toFixed(2),
-  );
-  const minMs = latencies.length ? Math.min(...latencies) : 0;
-  const maxMs = latencies.length ? Math.max(...latencies) : 0;
+  const avgMs = Number((sumMs / Math.max(1, measuredCount)).toFixed(2));
+  const finalMinMs = measuredCount > 0 ? minMs : 0;
+  const finalMaxMs = measuredCount > 0 ? maxMs : 0;
   const errorRate = Number(
     ((failedRequests / Math.max(1, totalRequests)) * 100).toFixed(2),
   );
@@ -63,8 +66,8 @@ async function runLoadBenchmark(targetUrl, vus, durationSec) {
     failedRequests,
     rps,
     avgMs,
-    minMs,
-    maxMs,
+    minMs: finalMinMs,
+    maxMs: finalMaxMs,
     errorRate,
   };
 }
@@ -246,7 +249,8 @@ async function main() {
       );
       if (
         !manifest.includes('ACCESS_FINE_LOCATION') ||
-        !manifest.includes('ACTION_DIAL')
+        (!manifest.includes('android.intent.action.DIAL') &&
+          !manifest.includes('ACTION_DIAL'))
       ) {
         throw new Error('Missing Android location permission or dial intent');
       }

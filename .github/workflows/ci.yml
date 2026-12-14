@@ -62,7 +62,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - uses: browser-actions/setup-chrome@v2
+      - id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
         with:
           chrome-version: stable
           install-chromedriver: true
@@ -70,6 +71,8 @@ jobs:
         env:
           LIVE_URL: https://${{ github.repository_owner }}.github.io/safe-route/
           HEADLESS: 'true'
+          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
+          CHROMEDRIVER_BIN: ${{ steps.setup-chrome.outputs.chromedriver-path }}
         run: |
           cd selenium-automation && npm install && cd ..
           STATUS=$(curl -s -o /tmp/live_check.html -w "%{http_code}" "$LIVE_URL" || echo "000")
@@ -80,14 +83,20 @@ jobs:
             echo "Live GitHub Pages returned HTTP $STATUS (first deploy pending). Bootstrapping preview server..."
             npm install
             VITE_BASE_PATH=/safe-route/ npm run build
-            npx vite preview --port 4173 --base /safe-route/ > /tmp/vite-preview.log 2>&1 &
+            npx vite preview --host 127.0.0.1 --port 4173 --strictPort --base /safe-route/ > /tmp/vite-preview.log 2>&1 &
             PREVIEW_PID=$!
-            for i in $(seq 1 15); do
+            READY=0
+            for i in $(seq 1 20); do
               if curl -sf "http://127.0.0.1:4173/safe-route/" >/dev/null; then
+                READY=1
                 break
               fi
               sleep 1
             done
+            if [ "$READY" != "1" ]; then
+              cat /tmp/vite-preview.log || true
+              exit 1
+            fi
             BASE_URL="http://127.0.0.1:4173/safe-route/" CI_PREVIEW_FALLBACK="true" npm --prefix selenium-automation run test:live
             kill $PREVIEW_PID 2>/dev/null || true
           fi
@@ -141,14 +150,20 @@ jobs:
         run: |
           npm install
           VITE_BASE_PATH=/safe-route/ npm run build
-          npx vite preview --port 4173 --base /safe-route/ > /tmp/load-preview.log 2>&1 &
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort --base /safe-route/ > /tmp/load-preview.log 2>&1 &
           PREVIEW_PID=$!
-          for i in $(seq 1 15); do
+          READY=0
+          for i in $(seq 1 20); do
             if curl -sf "http://127.0.0.1:4173/safe-route/" >/dev/null; then
+              READY=1
               break
             fi
             sleep 1
           done
+          if [ "$READY" != "1" ]; then
+            cat /tmp/load-preview.log || true
+            exit 1
+          fi
           LOAD_TARGET_URL="http://127.0.0.1:4173/safe-route/" node scripts/run-ci-suite.mjs load-performance
           kill $PREVIEW_PID 2>/dev/null || true
       - uses: actions/upload-artifact@v7

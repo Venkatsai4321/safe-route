@@ -1,4 +1,5 @@
-import { Builder, logging } from 'selenium-webdriver';
+import fs from 'node:fs';
+import { Builder } from 'selenium-webdriver';
 import chrome from 'selenium-webdriver/chrome.js';
 import { CONFIG } from '../config/env.js';
 
@@ -9,17 +10,26 @@ export async function createChromeDriver() {
   }
   options.addArguments(
     '--no-sandbox',
+    '--disable-setuid-sandbox',
     '--disable-dev-shm-usage',
     '--disable-gpu',
+    '--disable-search-engine-choice-screen',
     '--window-size=1440,900',
   );
 
-  const prefs = new logging.Preferences();
-  prefs.setLevel(logging.Type.BROWSER, logging.Level.WARNING);
+  const chromeBin = process.env.CHROME_BIN || process.env.CHROME_PATH;
+  if (chromeBin && fs.existsSync(chromeBin)) {
+    options.setChromeBinaryPath(chromeBin);
+  }
 
-  return new Builder()
-    .forBrowser('chrome')
-    .setChromeOptions(options)
-    .setLoggingPrefs(prefs)
-    .build();
+  options.set('goog:loggingPrefs', { browser: 'WARNING' });
+
+  const builder = new Builder().forBrowser('chrome').setChromeOptions(options);
+
+  const driverBin = process.env.CHROMEDRIVER_BIN || process.env.CHROMEDRIVER_PATH;
+  if (driverBin && fs.existsSync(driverBin)) {
+    builder.setChromeService(new chrome.ServiceBuilder(driverBin));
+  }
+
+  return builder.build();
 }

@@ -26,7 +26,7 @@ async function run() {
   logger.info(`Starting Live Selenium E2E Run against ${CONFIG.baseUrl}`);
   const startedAt = Date.now();
 
-  const driver = await createChromeDriver();
+  let driver = null;
   const probeResults = {};
 
   const recordProbe = async (key, fn) => {
@@ -47,11 +47,18 @@ async function run() {
         note: msg,
       };
       logger.error(`PROBE FAIL [${key}]: ${msg}`);
-      await captureScreenshot(driver, screenshotsDir, `fail_${key}`);
+      if (driver) {
+        try {
+          await captureScreenshot(driver, screenshotsDir, `fail_${key}`);
+        } catch {
+          // Ignore screenshot capture failure
+        }
+      }
     }
   };
 
   try {
+    driver = await createChromeDriver();
     const landing = new LandingPage(driver);
     const login = new LoginPage(driver);
     const dashboard = new DashboardPage(driver);
@@ -155,8 +162,13 @@ async function run() {
     if (logs.length > 0) {
       logger.warn(`Browser console logged ${logs.length} warning/error entries.`);
     }
+  } catch (err) {
+    const msg = err instanceof Error ? err.stack || err.message : String(err);
+    logger.error(`Fatal Selenium runner error: ${msg}`);
   } finally {
-    await driver.quit();
+    if (driver) {
+      await driver.quit();
+    }
   }
 
   // Evaluate 470 test cases from live probe outcomes
