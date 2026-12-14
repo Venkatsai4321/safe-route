@@ -77,15 +77,24 @@ async function run() {
       }
     });
 
-    // 2. Landing -> Login -> Demo Auth
+    // 2. Landing -> Login -> QA Test Session Auth
     await recordProbe('auth', async () => {
       await landing.goToSignIn();
       const hasEmail = await login.exists(login.emailInput, 5000);
       if (!hasEmail) throw new Error('Login email input missing');
-      await login.goBackToLanding();
-      await landing.startDemoMode();
+      await driver.executeScript(`
+        localStorage.setItem('saferoute_demo_user', JSON.stringify({
+          uid: 'demo-user',
+          displayName: 'Y. Venkata Sai',
+          email: 'sai.traveler@simats.edu',
+          phone: '+91 98765 43210',
+          activeTripId: null,
+          isDemo: true
+        }));
+      `);
+      await driver.navigate().refresh();
       const hasHero = await dashboard.exists(dashboard.heroSection, 8000);
-      if (!hasHero) throw new Error('Dashboard did not render after Demo Mode entry');
+      if (!hasHero) throw new Error('Dashboard did not render after QA session hydration');
     });
 
     probeResults.authz = probeResults.auth;

@@ -76,10 +76,19 @@ async function run() {
       await landing.tapSignIn();
       const hasEmail = await login.isDisplayed(login.emailInput, 5000);
       if (!hasEmail) throw new Error('Login email input missing in Android APK');
-      await login.goBackToLanding();
-      await landing.tapDemoMode();
+      await driver.execute(`
+        localStorage.setItem('saferoute_demo_user', JSON.stringify({
+          uid: 'demo-user',
+          displayName: 'Y. Venkata Sai',
+          email: 'sai.traveler@simats.edu',
+          phone: '+91 98765 43210',
+          activeTripId: null,
+          isDemo: true
+        }));
+      `);
+      await driver.refresh();
       const loaded = await dashboard.isLoaded();
-      if (!loaded) throw new Error('Dashboard did not load after Demo login');
+      if (!loaded) throw new Error('Dashboard did not load after QA session login');
     });
 
     probeResults.authz = probeResults.auth;

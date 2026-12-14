@@ -34,7 +34,6 @@ import {
   markTripArrived,
   resolveSafetyReport,
   resolveSosAlert,
-  signInDemoUser,
   signOutUser,
   startSafeTrip,
   subscribeAuthUser,
@@ -303,7 +302,6 @@ export const App: React.FC = () => {
           preferences={preferences}
           onUpdatePreferences={updatePreferences}
           onNavigateAuth={(mode) => setGuestView(mode)}
-          onStartDemo={() => signInDemoUser()}
         />
       );
     }

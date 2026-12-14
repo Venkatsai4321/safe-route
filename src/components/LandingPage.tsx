@@ -10,7 +10,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 import { getTranslations, LANGUAGE_OPTIONS } from '../i18n/translations';
@@ -21,14 +20,12 @@ interface LandingPageProps {
   preferences: AppPreferences;
   onUpdatePreferences: (patch: Partial<AppPreferences>) => void;
   onNavigateAuth: (mode: 'login' | 'register') => void;
-  onStartDemo: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   preferences,
   onUpdatePreferences,
   onNavigateAuth,
-  onStartDemo,
 }) => {
   const t = getTranslations(preferences.language);
 
@@ -157,14 +154,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               {t.createAccountBtn}
               <ArrowRight size={16} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-safe"
-              onClick={onStartDemo}
-            >
-              <Sparkles size={16} />
-              {t.demoModeBtn}
             </button>
           </div>
         </section>
