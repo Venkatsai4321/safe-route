@@ -374,25 +374,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     : t.createAccountBtn}
               </button>
             </form>
-
-            {!isFirebaseConfigured && (
-              <p
-                style={{
-                  margin: '10px 0 0',
-                  fontSize: 11,
-                  color: '#b45309',
-                  background: '#fffbeb',
-                  border: '1px solid #fde68a',
-                  padding: '8px 10px',
-                  borderRadius: 10,
-                  lineHeight: 1.4,
-                }}
-              >
-                Firebase keys are not set yet in <code>.env</code>. Use Instant
-                Demo Mode on the Home page, or add your Firebase config to
-                enable live Auth &amp; Firestore sync.
-              </p>
-            )}
           </div>
         </div>
       </main>
