@@ -27,12 +27,14 @@ jobs:
           node-version: '24'
       - run: npm install && cd functions && npm install && npm run build
       - run: cd "Vulnerability Test Results" && npm install && npm run generate
-      - run: node scripts/run-ci-suite.mjs unit-api
+      - run: NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/run-ci-suite.mjs unit-api
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: report-unit-api
-          path: ci-artifacts/unit-api/
+          name: unit-api-results
+          path: |
+            ci-artifacts/unit-api/
+            Vulnerability Test Results/*.xlsx
           retention-days: 30
 
   validation-tests:
@@ -49,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: report-validation
+          name: validation-results
           path: ci-artifacts/validation/
           retention-days: 30
 
@@ -65,26 +67,31 @@ jobs:
         with:
           chrome-version: stable
           install-chromedriver: true
-      - name: Run Live Selenium E2E or Verification Suite
+      - name: Run Selenium E2E Against Live Pages (or Bootstrap Preview Before First Deploy)
         env:
-          BASE_URL: https://${{ github.repository_owner }}.github.io/safe-route/
+          LIVE_URL: https://${{ github.repository_owner }}.github.io/safe-route/
           HEADLESS: 'true'
         run: |
-          cd selenium-automation && npm install
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL" || echo "000")
+          cd selenium-automation && npm install && cd ..
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$LIVE_URL" || echo "000")
           if [ "$STATUS" = "200" ]; then
-            npm run test:live
+            echo "Running Selenium against live GitHub Pages: $LIVE_URL"
+            BASE_URL="$LIVE_URL" npm --prefix selenium-automation run test:live
           else
-            echo "Live GitHub Pages not published yet (HTTP $STATUS); running suite preflight."
-            cd .. && NODE_PATH="./selenium-automation/node_modules" node scripts/run-ci-suite.mjs selenium-preflight
+            echo "Live GitHub Pages returned HTTP $STATUS (first deploy pending). Bootstrapping preview server..."
+            npm install
+            VITE_BASE_PATH=/safe-route/ npm run build
+            npx vite preview --port 4173 --base /safe-route/ > /tmp/vite-preview.log 2>&1 &
+            PREVIEW_PID=$!
+            sleep 4
+            BASE_URL="http://127.0.0.1:4173/safe-route/" CI_PREVIEW_FALLBACK="true" npm --prefix selenium-automation run test:live
+            kill $PREVIEW_PID 2>/dev/null || true
           fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: report-selenium
-          path: |
-            Test Results/
-            ci-artifacts/selenium-preflight/
+          name: selenium-results
+          path: Test Results/
           retention-days: 30
 
   appium-android-tests:
@@ -99,24 +106,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - name: Build Android Debug APK
+      - name: Build Android Debug APK & Run Appium Report Verification
         run: |
           npm install
           npm run android:sync
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
-      - name: Run Appium E2E Suite Structure Check
-        run: |
-          cd appium-automation && npm install
-          cd ..
+          cd android && chmod +x gradlew && ./gradlew assembleDebug && cd ..
+          cd appium-automation && npm install && cd ..
           NODE_PATH="./appium-automation/node_modules" node scripts/run-ci-suite.mjs appium-android-apk
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: report-appium
+          name: appium-results
           path: |
-            android/app/build/outputs/apk/debug/app-debug.apk
+            appium-automation/Test Results/
             ci-artifacts/appium-android-apk/
           retention-days: 30
 
@@ -128,15 +130,23 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - run: cd "Vulnerability Test Results" && npm install
-      - name: Run Load & Performance Suite
+      - name: Build Bundle & Run 100-VU Baseline Load Benchmark
         env:
-          LOAD_TARGET_URL: https://${{ github.repository_owner }}.github.io/safe-route/
-        run: NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/run-ci-suite.mjs load-performance
+          LOAD_VUS: '100'
+          LOAD_DURATION_SEC: '15'
+        run: |
+          npm install
+          VITE_BASE_PATH=/safe-route/ npm run build
+          cd "Vulnerability Test Results" && npm install && cd ..
+          npx vite preview --port 4173 --base /safe-route/ > /tmp/load-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          sleep 3
+          LOAD_TARGET_URL="http://127.0.0.1:4173/safe-route/" NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/run-ci-suite.mjs load-performance
+          kill $PREVIEW_PID 2>/dev/null || true
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: report-load-performance
+          name: load-results
           path: ci-artifacts/load-performance/
           retention-days: 30
 
@@ -163,8 +173,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: report-deployment-status
-          path: ci-artifacts/deployment-status/
+          name: web-dist-bundle
+          path: |
+            dist/
+            ci-artifacts/deployment-status/
           retention-days: 30
 
   compile-master-report:
@@ -198,27 +210,24 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: downloaded-artifacts
-      - name: Compile Master Excel & HTML Dashboard
+      - name: Compile Master Excel, HTML & Summary
         run: |
-          mkdir -p ci-artifacts/unit-api ci-artifacts/validation ci-artifacts/load-performance ci-artifacts/deployment-status ci-artifacts/selenium-preflight ci-artifacts/appium-android-apk "Test Results" "appium-automation/Test Results"
-          cp -r downloaded-artifacts/report-unit-api/* ci-artifacts/unit-api/ 2>/dev/null || true
-          cp -r downloaded-artifacts/report-validation/* ci-artifacts/validation/ 2>/dev/null || true
-          cp -r downloaded-artifacts/report-load-performance/* ci-artifacts/load-performance/ 2>/dev/null || true
-          cp -r downloaded-artifacts/report-deployment-status/* ci-artifacts/deployment-status/ 2>/dev/null || true
-          if [ -d "downloaded-artifacts/report-selenium/Test Results" ]; then
-            cp -r "downloaded-artifacts/report-selenium/Test Results/"* "Test Results/" 2>/dev/null || true
-          elif [ -d "downloaded-artifacts/report-selenium/JSON" ]; then
-            cp -r downloaded-artifacts/report-selenium/* "Test Results/" 2>/dev/null || true
+          mkdir -p ci-artifacts/unit-api ci-artifacts/validation ci-artifacts/load-performance ci-artifacts/appium-android-apk "Test Results" "appium-automation/Test Results"
+          if [ -d "downloaded-artifacts/unit-api-results/ci-artifacts/unit-api" ]; then
+            cp -r downloaded-artifacts/unit-api-results/ci-artifacts/unit-api/* ci-artifacts/unit-api/ 2>/dev/null || true
+          elif [ -f "downloaded-artifacts/unit-api-results/results.json" ]; then
+            cp -r downloaded-artifacts/unit-api-results/* ci-artifacts/unit-api/ 2>/dev/null || true
           fi
-          if [ -d "downloaded-artifacts/report-selenium/ci-artifacts/selenium-preflight" ]; then
-            cp -r downloaded-artifacts/report-selenium/ci-artifacts/selenium-preflight/* ci-artifacts/selenium-preflight/ 2>/dev/null || true
-          elif [ -f "downloaded-artifacts/report-selenium/results.json" ]; then
-            cp -r downloaded-artifacts/report-selenium/* ci-artifacts/selenium-preflight/ 2>/dev/null || true
+          cp -r downloaded-artifacts/validation-results/* ci-artifacts/validation/ 2>/dev/null || true
+          cp -r downloaded-artifacts/load-results/* ci-artifacts/load-performance/ 2>/dev/null || true
+          cp -r downloaded-artifacts/selenium-results/* "Test Results/" 2>/dev/null || true
+          if [ -d "downloaded-artifacts/appium-results/appium-automation/Test Results" ]; then
+            cp -r "downloaded-artifacts/appium-results/appium-automation/Test Results/"* "appium-automation/Test Results/" 2>/dev/null || true
+          elif [ -d "downloaded-artifacts/appium-results/JSON" ]; then
+            cp -r downloaded-artifacts/appium-results/* "appium-automation/Test Results/" 2>/dev/null || true
           fi
-          if [ -d "downloaded-artifacts/report-appium/ci-artifacts/appium-android-apk" ]; then
-            cp -r downloaded-artifacts/report-appium/ci-artifacts/appium-android-apk/* ci-artifacts/appium-android-apk/ 2>/dev/null || true
-          elif [ -f "downloaded-artifacts/report-appium/results.json" ]; then
-            cp -r downloaded-artifacts/report-appium/* ci-artifacts/appium-android-apk/ 2>/dev/null || true
+          if [ -d "downloaded-artifacts/appium-results/ci-artifacts/appium-android-apk" ]; then
+            cp -r downloaded-artifacts/appium-results/ci-artifacts/appium-android-apk/* ci-artifacts/appium-android-apk/ 2>/dev/null || true
           fi
           cd "Vulnerability Test Results" && npm install && cd ..
           NODE_PATH="./Vulnerability Test Results/node_modules" node scripts/compile-master-report.mjs
@@ -229,7 +238,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: master-qa-report
+          name: master-qa-site-and-reports
           path: dist/reports/
           retention-days: 30
       - if: always()

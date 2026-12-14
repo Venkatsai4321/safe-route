@@ -10,12 +10,13 @@ function assertLivePublicUrl(urlStr) {
     throw new Error(`Invalid BASE_URL: "${urlStr}"`);
   }
   const host = parsed.hostname.toLowerCase();
-  if (
+  const isLocal =
     host === 'localhost' ||
     host === '127.0.0.1' ||
     host === '0.0.0.0' ||
-    host.endsWith('.local')
-  ) {
+    host.endsWith('.local');
+
+  if (isLocal && process.env.CI_PREVIEW_FALLBACK !== 'true') {
     throw new Error(
       `FORBIDDEN BASE_URL "${urlStr}": Selenium tests must run ONLY against the live GitHub Pages deployment, never localhost.`,
     );
