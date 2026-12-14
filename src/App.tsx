@@ -314,6 +314,7 @@ export const App: React.FC = () => {
         preferences={preferences}
         onUpdatePreferences={updatePreferences}
         onBackToLanding={() => setGuestView('landing')}
+        onRegistered={() => setGuestView('login')}
       />
     );
   }

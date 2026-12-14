@@ -26,6 +26,7 @@ interface LoginScreenProps {
   preferences: AppPreferences;
   onUpdatePreferences: (patch: Partial<AppPreferences>) => void;
   onBackToLanding: () => void;
+  onRegistered?: () => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
@@ -33,6 +34,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   preferences,
   onUpdatePreferences,
   onBackToLanding,
+  onRegistered,
 }) => {
   const t = getTranslations(preferences.language);
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
@@ -42,15 +44,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   useEffect(() => {
     setMode(initialMode);
     setError(null);
+    if (initialMode === 'register') {
+      setSuccessMessage(null);
+    }
   }, [initialMode]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMessage(null);
     setLoading(true);
     try {
       if (mode === 'login') {
@@ -60,6 +67,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           throw new Error('Please enter your full name.');
         }
         await registerUser(displayName, email, password, phone);
+        setPassword('');
+        setMode('login');
+        setSuccessMessage(
+          'Account created successfully! Please sign in to continue to your dashboard.',
+        );
+        onRegistered?.();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
@@ -194,6 +207,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 onClick={() => {
                   setMode('login');
                   setError(null);
+                  setSuccessMessage(null);
                 }}
                 className="btn btn-sm"
                 style={{
@@ -216,6 +230,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 onClick={() => {
                   setMode('register');
                   setError(null);
+                  setSuccessMessage(null);
                 }}
                 className="btn btn-sm"
                 style={{
@@ -319,6 +334,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   />
                 </div>
               </div>
+
+              {successMessage && (
+                <div
+                  style={{
+                    background: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    color: '#065f46',
+                    padding: '9px 11px',
+                    borderRadius: 10,
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
+                  {successMessage}
+                </div>
+              )}
 
               {error && (
                 <div

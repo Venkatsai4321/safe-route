@@ -46,6 +46,7 @@ const STORAGE_KEYS = {
 };
 
 const demoListeners = new Set<() => void>();
+let suppressAuthDuringRegistration = false;
 
 function notifyDemoListeners(): void {
   demoListeners.forEach((cb) => cb());
@@ -123,6 +124,9 @@ export function subscribeAuthUser(
     });
 
     const unsubAuth = onAuthStateChanged(firebaseAuth, async (fbUser) => {
+      if (suppressAuthDuringRegistration && fbUser) {
+        return;
+      }
       if (!fbUser) {
         const demoUser = readLocal<UserProfile | null>(STORAGE_KEYS.user, null);
         onChange(demoUser);
@@ -210,6 +214,7 @@ export async function registerUser(
   if (!isFirebaseConfigured || !auth || !db) {
     throw new Error('Firebase config missing. Use Demo Mode or add .env Firebase keys.');
   }
+  suppressAuthDuringRegistration = true;
   try {
     const cred = await createUserWithEmailAndPassword(
       auth,
@@ -230,8 +235,12 @@ export async function registerUser(
     } catch (err) {
       console.warn('Could not create Firestore user document yet:', err);
     }
+    // Sign out immediately so the user returns to the Sign In screen before entering the Dashboard.
+    await signOut(auth);
   } catch (err) {
     throw new Error(formatAuthError(err));
+  } finally {
+    suppressAuthDuringRegistration = false;
   }
 }
 
