@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { getTranslations, LANGUAGE_OPTIONS } from '../i18n/translations';
 import { registerUser, signInUser } from '../services/dataService';
-import { isFirebaseConfigured } from '../services/firebase';
 import { getPlatformLabel } from '../services/platformService';
 import type { AppPreferences, LanguageCode } from '../types/saferoute';
 
@@ -364,7 +363,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={loading || !isFirebaseConfigured}
+                disabled={loading}
                 style={{ marginTop: 4 }}
               >
                 {loading
