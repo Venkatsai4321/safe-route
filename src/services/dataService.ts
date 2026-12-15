@@ -96,17 +96,36 @@ function formatAuthError(err: unknown): string {
     case 'auth/invalid-credential':
     case 'auth/user-not-found':
     case 'auth/wrong-password':
-      return 'Invalid email or password, or account not created yet. Try Create Account or Instant Demo Mode below.';
+      return 'Invalid email or password, or account not created yet. Try Create Account.';
     case 'auth/email-already-in-use':
       return 'This email is already registered. Switch to Sign In.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled in Firebase Console yet. Enable it under Authentication -> Sign-in method, or use Instant Demo Mode below.';
+      return 'Email/Password sign-in is not enabled in Firebase Console yet. Enable it under Authentication -> Sign-in method.';
     case 'auth/weak-password':
       return 'Password must be at least 6 characters.';
     case 'auth/network-request-failed':
-      return 'Network error reaching Firebase. Check your internet connection or use Instant Demo Mode.';
+      return 'Network error reaching Firebase. Check your internet connection.';
     default:
       return err instanceof Error ? err.message : 'Authentication failed.';
+  }
+}
+
+function formatFirestoreError(err: unknown, context: string): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  switch (code) {
+    case 'permission-denied':
+      return `Firestore permission denied while saving ${context}. Deploy firestore.rules to project saferoute-6a1bf and ensure you are signed in.`;
+    case 'failed-precondition':
+      return `Cloud Firestore database/index is not ready for ${context}. Check Firebase Console -> Firestore Database.`;
+    case 'unavailable':
+      return `Network unavailable while saving ${context} to Firestore. Check your internet connection.`;
+    case 'unauthenticated':
+      return `Please sign in again before saving ${context}.`;
+    default:
+      return err instanceof Error ? err.message : `Could not save ${context}.`;
   }
 }
 
@@ -436,15 +455,12 @@ export function subscribeGuardians(
   onChange: (guardians: GuardianContact[]) => void,
 ): () => void {
   if (isFirebaseConfigured && db && !user.isDemo) {
-    const q = query(
-      collection(db, 'users', user.uid, 'guardians'),
-      orderBy('createdAt', 'desc'),
-    );
+    const colRef = collection(db, 'users', user.uid, 'guardians');
     return onSnapshot(
-      q,
+      colRef,
       (snap) => {
-        onChange(
-          snap.docs.map((d) => {
+        const items = snap.docs
+          .map((d) => {
             const data = d.data();
             return {
               id: d.id,
@@ -455,12 +471,12 @@ export function subscribeGuardians(
               guardianUid: (data.guardianUid as string | null) ?? null,
               createdAtMs: tsToMs(data.createdAt),
             };
-          }),
-        );
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        onChange(items);
       },
       (err) => {
-        console.warn('Guardians Firestore fallback:', err);
-        onChange([]);
+        console.warn('Guardians Firestore subscription error:', err);
       },
     );
   }
@@ -476,15 +492,35 @@ export async function addGuardianContact(
   user: UserProfile,
   input: { name: string; phone: string; relation: string; email?: string },
 ): Promise<void> {
+  const cleanName = input.name.trim().slice(0, 80);
+  const cleanPhone = input.phone.trim().slice(0, 30);
+  const cleanRelation = input.relation.trim().slice(0, 40) || 'Guardian';
+  const cleanEmail = (input.email || '').trim().toLowerCase().slice(0, 254);
+
+  if (!cleanName) {
+    throw new Error('Please enter a guardian or parent name.');
+  }
+  if (cleanPhone.length < 3) {
+    throw new Error('Please enter a valid mobile number (at least 3 digits).');
+  }
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+  if (cleanEmail && !emailRegex.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address or leave email blank.');
+  }
+
   if (isFirebaseConfigured && db && !user.isDemo) {
-    await addDoc(collection(db, 'users', user.uid, 'guardians'), {
-      name: input.name.trim().slice(0, 80),
-      phone: input.phone.trim().slice(0, 30),
-      relation: input.relation.trim().slice(0, 40) || 'Guardian',
-      email: (input.email || '').trim(),
-      guardianUid: null,
-      createdAt: serverTimestamp(),
-    });
+    try {
+      await addDoc(collection(db, 'users', user.uid, 'guardians'), {
+        name: cleanName,
+        phone: cleanPhone,
+        relation: cleanRelation,
+        email: cleanEmail,
+        guardianUid: null,
+        createdAt: serverTimestamp(),
+      });
+    } catch (err) {
+      throw new Error(formatFirestoreError(err, 'guardian contact'));
+    }
     return;
   }
 
@@ -494,10 +530,10 @@ export async function addGuardianContact(
   );
   const next: GuardianContact = {
     id: `guardian-${Date.now()}`,
-    name: input.name.trim(),
-    phone: input.phone.trim(),
-    relation: input.relation.trim() || 'Guardian',
-    email: input.email?.trim() || undefined,
+    name: cleanName,
+    phone: cleanPhone,
+    relation: cleanRelation,
+    email: cleanEmail || undefined,
     guardianUid: null,
     createdAtMs: Date.now(),
   };
@@ -509,7 +545,11 @@ export async function deleteGuardianContact(
   guardianId: string,
 ): Promise<void> {
   if (isFirebaseConfigured && db && !user.isDemo) {
-    await deleteDoc(doc(db, 'users', user.uid, 'guardians', guardianId));
+    try {
+      await deleteDoc(doc(db, 'users', user.uid, 'guardians', guardianId));
+    } catch (err) {
+      throw new Error(formatFirestoreError(err, 'guardian deletion'));
+    }
     return;
   }
   const current = readLocal<GuardianContact[]>(
@@ -530,17 +570,18 @@ export function subscribeUserTrips(
     const q = query(
       collection(db, 'trips'),
       where('userId', '==', user.uid),
-      orderBy('startedAt', 'desc'),
-      limit(15),
     );
     return onSnapshot(
       q,
       (snap) => {
-        onChange(snap.docs.map((d) => mapTripDoc(d.id, d.data())));
+        const items = snap.docs
+          .map((d) => mapTripDoc(d.id, d.data()))
+          .sort((a, b) => b.startedAtMs - a.startedAtMs)
+          .slice(0, 20);
+        onChange(items);
       },
       (err) => {
-        console.warn('Trips Firestore fallback:', err);
-        onChange([]);
+        console.warn('Trips Firestore subscription error:', err);
       },
     );
   }
@@ -603,49 +644,66 @@ export async function startSafeTrip(
     .filter((id): id is string => Boolean(id))
     .slice(0, 10);
 
+  const travelerName = (user.displayName.trim() || 'SafeRoute Traveler').slice(0, 80);
+  const originName = (input.originName.trim() || 'Current GPS Location').slice(0, 200);
+  const destinationName = (input.destinationName.trim() || 'Destination').slice(0, 200);
+  const safetyScore = Math.max(0, Math.min(100, Math.round(input.safetyScore)));
+
   if (isFirebaseConfigured && db && !user.isDemo) {
-    const docRef = await addDoc(collection(db, 'trips'), {
-      userId: user.uid,
-      travelerName: user.displayName.slice(0, 80),
-      originName: input.originName.slice(0, 200),
-      destinationName: input.destinationName.slice(0, 200),
-      originLat: input.origin.lat,
-      originLng: input.origin.lng,
-      destLat: input.destination.lat,
-      destLng: input.destination.lng,
-      currentLat: input.origin.lat,
-      currentLng: input.origin.lng,
-      safetyScore: input.safetyScore,
-      status: 'active',
-      shareCode,
-      guardianEmails,
-      guardianUids,
-      startedAt: serverTimestamp(),
-      arrivedAt: null,
-      updatedAt: serverTimestamp(),
-    });
-    const now = Date.now();
-    return {
-      id: docRef.id,
-      userId: user.uid,
-      travelerName: user.displayName,
-      originName: input.originName,
-      destinationName: input.destinationName,
-      originLat: input.origin.lat,
-      originLng: input.origin.lng,
-      destLat: input.destination.lat,
-      destLng: input.destination.lng,
-      currentLat: input.origin.lat,
-      currentLng: input.origin.lng,
-      safetyScore: input.safetyScore,
-      status: 'active',
-      shareCode,
-      guardianEmails,
-      guardianUids,
-      startedAtMs: now,
-      arrivedAtMs: null,
-      updatedAtMs: now,
-    };
+    try {
+      const docRef = await addDoc(collection(db, 'trips'), {
+        userId: user.uid,
+        travelerName,
+        originName,
+        destinationName,
+        originLat: input.origin.lat,
+        originLng: input.origin.lng,
+        destLat: input.destination.lat,
+        destLng: input.destination.lng,
+        currentLat: input.origin.lat,
+        currentLng: input.origin.lng,
+        safetyScore,
+        status: 'active',
+        shareCode,
+        guardianEmails,
+        guardianUids,
+        startedAt: serverTimestamp(),
+        arrivedAt: null,
+        updatedAt: serverTimestamp(),
+      });
+      try {
+        await updateDoc(doc(db, 'users', user.uid), {
+          activeTripId: docRef.id,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-fatal if user profile doc has not been created yet
+      }
+      const now = Date.now();
+      return {
+        id: docRef.id,
+        userId: user.uid,
+        travelerName,
+        originName,
+        destinationName,
+        originLat: input.origin.lat,
+        originLng: input.origin.lng,
+        destLat: input.destination.lat,
+        destLng: input.destination.lng,
+        currentLat: input.origin.lat,
+        currentLng: input.origin.lng,
+        safetyScore,
+        status: 'active',
+        shareCode,
+        guardianEmails,
+        guardianUids,
+        startedAtMs: now,
+        arrivedAtMs: null,
+        updatedAtMs: now,
+      };
+    } catch (err) {
+      throw new Error(formatFirestoreError(err, 'trip details'));
+    }
   }
 
   const now = Date.now();
@@ -715,6 +773,14 @@ export async function markTripArrived(
       arrivedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        activeTripId: null,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Ignore if profile doc not initialized
+    }
     return;
   }
 
@@ -747,6 +813,14 @@ export async function cancelActiveTrip(
       arrivedAt: null,
       updatedAt: serverTimestamp(),
     });
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        activeTripId: null,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Ignore if profile doc not initialized
+    }
     return;
   }
 
@@ -776,41 +850,59 @@ export async function findTripByShareCode(
 
   if (isFirebaseConfigured && db && !user.isDemo) {
     // Query trips owned by the user or shared with their verified guardian email/uid
-    const ownQuery = query(
-      collection(db, 'trips'),
-      where('userId', '==', user.uid),
-      where('shareCode', '==', normalized),
-      limit(1),
-    );
-    const ownSnap = await getDocs(ownQuery);
-    if (!ownSnap.empty) {
-      const d = ownSnap.docs[0];
-      return mapTripDoc(d.id, d.data());
-    }
-
-    const uidGuardianQuery = query(
-      collection(db, 'trips'),
-      where('guardianUids', 'array-contains', user.uid),
-      where('shareCode', '==', normalized),
-      limit(1),
-    );
-    const uidSnap = await getDocs(uidGuardianQuery);
-    if (!uidSnap.empty) {
-      const d = uidSnap.docs[0];
-      return mapTripDoc(d.id, d.data());
-    }
-
-    if (user.email) {
-      const emailGuardianQuery = query(
+    try {
+      const ownQuery = query(
         collection(db, 'trips'),
-        where('guardianEmails', 'array-contains', user.email),
+        where('userId', '==', user.uid),
         where('shareCode', '==', normalized),
         limit(1),
       );
-      const emailSnap = await getDocs(emailGuardianQuery);
-      if (!emailSnap.empty) {
-        const d = emailSnap.docs[0];
+      const ownSnap = await getDocs(ownQuery);
+      if (!ownSnap.empty) {
+        const d = ownSnap.docs[0];
         return mapTripDoc(d.id, d.data());
+      }
+    } catch {
+      const fallbackOwnSnap = await getDocs(
+        query(collection(db, 'trips'), where('userId', '==', user.uid)),
+      );
+      const match = fallbackOwnSnap.docs.find(
+        (d) => String(d.data().shareCode || '').toUpperCase() === normalized,
+      );
+      if (match) return mapTripDoc(match.id, match.data());
+    }
+
+    try {
+      const uidGuardianQuery = query(
+        collection(db, 'trips'),
+        where('guardianUids', 'array-contains', user.uid),
+        where('shareCode', '==', normalized),
+        limit(1),
+      );
+      const uidSnap = await getDocs(uidGuardianQuery);
+      if (!uidSnap.empty) {
+        const d = uidSnap.docs[0];
+        return mapTripDoc(d.id, d.data());
+      }
+    } catch {
+      // Continue to email guardian lookup
+    }
+
+    if (user.email) {
+      try {
+        const emailGuardianQuery = query(
+          collection(db, 'trips'),
+          where('guardianEmails', 'array-contains', user.email),
+          where('shareCode', '==', normalized),
+          limit(1),
+        );
+        const emailSnap = await getDocs(emailGuardianQuery);
+        if (!emailSnap.empty) {
+          const d = emailSnap.docs[0];
+          return mapTripDoc(d.id, d.data());
+        }
+      } catch {
+        // Ignore missing index or permission fallback
       }
     }
     return null;
@@ -828,14 +920,12 @@ export function subscribeSosAlerts(
     const q = query(
       collection(db, 'sosAlerts'),
       where('userId', '==', user.uid),
-      orderBy('createdAt', 'desc'),
-      limit(10),
     );
     return onSnapshot(
       q,
       (snap) => {
-        onChange(
-          snap.docs.map((d) => {
+        const items = snap.docs
+          .map((d) => {
             const data = d.data();
             return {
               id: d.id,
@@ -847,7 +937,7 @@ export function subscribeSosAlerts(
               longitude: Number(data.longitude || 0),
               address: String(data.address || ''),
               message: String(data.message || ''),
-              status: data.status === 'resolved' ? 'resolved' : 'active',
+              status: (data.status === 'resolved' ? 'resolved' : 'active') as SosAlert['status'],
               guardianUids: Array.isArray(data.guardianUids)
                 ? (data.guardianUids as string[])
                 : [],
@@ -857,12 +947,13 @@ export function subscribeSosAlerts(
               createdAtMs: tsToMs(data.createdAt),
               resolvedAtMs: data.resolvedAt ? tsToMs(data.resolvedAt) : null,
             };
-          }),
-        );
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs)
+          .slice(0, 15);
+        onChange(items);
       },
       (err) => {
-        console.warn('SOS alerts Firestore fallback:', err);
-        onChange([]);
+        console.warn('SOS alerts Firestore subscription error:', err);
       },
     );
   }

@@ -73,6 +73,7 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [loadingRoutes, setLoadingRoutes] = useState(false);
   const [startingTrip, setStartingTrip] = useState(false);
+  const [tripError, setTripError] = useState<string | null>(null);
   const [nightMode, setNightMode] = useState<boolean>(() => {
     const hour = new Date().getHours();
     return hour >= 18 || hour < 6;
@@ -162,6 +163,7 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
 
   const handleStart = async () => {
     if (!selectedRoute) return;
+    setTripError(null);
     setStartingTrip(true);
     try {
       await onStartTrip({
@@ -171,6 +173,10 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
         destination,
         safetyScore: selectedRoute.safetyScore,
       });
+    } catch (err) {
+      setTripError(
+        err instanceof Error ? err.message : 'Could not save trip details.',
+      );
     } finally {
       setStartingTrip(false);
     }
@@ -480,6 +486,21 @@ export const RoutesTab: React.FC<RoutesTabProps> = ({
                   </span>
                 </div>
               </div>
+
+              {tripError && (
+                <div
+                  style={{
+                    background: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#991b1b',
+                    padding: '9px 11px',
+                    borderRadius: 10,
+                    fontSize: 12,
+                  }}
+                >
+                  {tripError}
+                </div>
+              )}
 
               <button
                 type="button"

@@ -91,6 +91,8 @@ export const SosTab: React.FC<SosTabProps> = ({
   const [gPhone, setGPhone] = useState('');
   const [gRelation, setGRelation] = useState('Family');
   const [gEmail, setGEmail] = useState('');
+  const [savingGuardian, setSavingGuardian] = useState(false);
+  const [guardianError, setGuardianError] = useState<string | null>(null);
 
   const [sirenOn, setSirenOn] = useState(false);
   const [currentAddress, setCurrentAddress] = useState<string>('Locating...');
@@ -280,17 +282,28 @@ export const SosTab: React.FC<SosTabProps> = ({
   const handleAddGuardianSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!gName.trim() || !gPhone.trim()) return;
-    await onAddGuardian({
-      name: gName,
-      phone: gPhone,
-      relation: gRelation,
-      email: gEmail,
-    });
-    setGName('');
-    setGPhone('');
-    setGRelation('Family');
-    setGEmail('');
-    setShowAddGuardian(false);
+    setGuardianError(null);
+    setSavingGuardian(true);
+    try {
+      await onAddGuardian({
+        name: gName,
+        phone: gPhone,
+        relation: gRelation,
+        email: gEmail,
+      });
+      setFeedback(`Saved ${gName.trim()} to Trusted Guardians.`);
+      setGName('');
+      setGPhone('');
+      setGRelation('Family');
+      setGEmail('');
+      setShowAddGuardian(false);
+    } catch (err) {
+      setGuardianError(
+        err instanceof Error ? err.message : 'Could not save guardian.',
+      );
+    } finally {
+      setSavingGuardian(false);
+    }
   };
 
   return (
@@ -751,9 +764,27 @@ export const SosTab: React.FC<SosTabProps> = ({
                 onChange={(e) => setGEmail(e.target.value)}
               />
             </div>
-            <button type="submit" className="btn btn-primary btn-sm">
+            {guardianError && (
+              <div
+                style={{
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#991b1b',
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  fontSize: 12,
+                }}
+              >
+                {guardianError}
+              </div>
+            )}
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={savingGuardian}
+            >
               <Plus size={14} />
-              Save Guardian
+              {savingGuardian ? 'Saving...' : 'Save Guardian'}
             </button>
           </form>
         )}

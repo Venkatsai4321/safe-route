@@ -70,6 +70,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [pEmail, setPEmail] = useState('');
   const [savingParent, setSavingParent] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [statusIsError, setStatusIsError] = useState(false);
 
   const themes: Array<{
     mode: ThemeMode;
@@ -85,6 +86,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     e.preventDefault();
     if (!pName.trim() || !pPhone.trim()) return;
     setSavingParent(true);
+    setStatusIsError(false);
+    setStatusNotice(null);
     try {
       await onAddGuardian({
         name: pName,
@@ -99,6 +102,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       setPPhone('');
       setPEmail('');
       setPRelation('Mother');
+    } catch (err) {
+      setStatusIsError(true);
+      setStatusNotice(
+        err instanceof Error ? err.message : 'Could not save parent contact.',
+      );
     } finally {
       setSavingParent(false);
     }
@@ -109,6 +117,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       'SafeRoute Test Alert',
       `Alerts are active for ${guardians.length} parent/guardian contact(s).`,
     );
+    setStatusIsError(false);
     setStatusNotice(
       shown
         ? 'Test alert notification delivered!'
@@ -239,9 +248,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <div
             style={{
               fontSize: 12,
-              color: '#065f46',
-              background: '#ecfdf5',
-              border: '1px solid #a7f3d0',
+              color: statusIsError ? '#991b1b' : '#065f46',
+              background: statusIsError ? '#fef2f2' : '#ecfdf5',
+              border: `1px solid ${statusIsError ? '#fecaca' : '#a7f3d0'}`,
               borderRadius: 10,
               padding: '8px 10px',
             }}
