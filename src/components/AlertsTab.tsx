@@ -33,6 +33,7 @@ interface AlertsTabProps {
   }) => Promise<void>;
   onConfirmReport: (report: SafetyReport) => Promise<void>;
   onResolveReport: (reportId: string) => Promise<void>;
+  onSeedCommunityAlerts?: () => Promise<number>;
 }
 
 const CATEGORY_LABELS: Record<ReportCategory | 'all', string> = {
@@ -53,6 +54,7 @@ export const AlertsTab: React.FC<AlertsTabProps> = ({
   onCreateReport,
   onConfirmReport,
   onResolveReport,
+  onSeedCommunityAlerts,
 }) => {
   const [filter, setFilter] = useState<ReportCategory | 'all'>('all');
   const [showModal, setShowModal] = useState(false);
@@ -64,6 +66,7 @@ export const AlertsTab: React.FC<AlertsTabProps> = ({
   const [pinCoords, setPinCoords] = useState<LatLng>(userLocation);
   const [address, setAddress] = useState('Near current GPS location');
   const [submitting, setSubmitting] = useState(false);
+  const [seeding, setSeeding] = useState(false);
 
   const filteredReports = useMemo(() => {
     const activeFirst = [...reports].sort((a, b) => {
@@ -132,14 +135,33 @@ export const AlertsTab: React.FC<AlertsTabProps> = ({
               Tap anywhere on map to pin a new safety alert
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-danger btn-sm"
-            onClick={handleOpenNewReport}
-          >
-            <Plus size={15} />
-            Report
-          </button>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+            {onSeedCommunityAlerts && reports.length < 7 && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={seeding}
+                onClick={async () => {
+                  setSeeding(true);
+                  try {
+                    await onSeedCommunityAlerts();
+                  } finally {
+                    setSeeding(false);
+                  }
+                }}
+              >
+                {seeding ? 'Loading...' : '+ Sample Alerts'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={handleOpenNewReport}
+            >
+              <Plus size={15} />
+              Report
+            </button>
+          </div>
         </div>
 
         {/* Category Filter Chips */}

@@ -34,6 +34,7 @@ import {
   markTripArrived,
   resolveSafetyReport,
   resolveSosAlert,
+  seedStarterCommunityAlerts,
   signOutUser,
   startSafeTrip,
   subscribeAuthUser,
@@ -488,6 +489,9 @@ export const App: React.FC = () => {
                 onCreateReport={(input) => createSafetyReport(user, input)}
                 onConfirmReport={(report) => confirmSafetyReport(user, report)}
                 onResolveReport={(id) => resolveSafetyReport(user, id)}
+                onSeedCommunityAlerts={() =>
+                  seedStarterCommunityAlerts(user, reports)
+                }
               />
             )}
 

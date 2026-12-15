@@ -303,6 +303,7 @@ export function subscribeSafetyReports(
       orderBy('createdAt', 'desc'),
       limit(60),
     );
+    let autoSeedTriggered = false;
     return onSnapshot(
       q,
       (snap) => {
@@ -329,6 +330,18 @@ export function subscribeSafetyReports(
           };
         });
         onChange(items);
+
+        // Automatically seed community safety alerts once if collection has fewer than 3 entries
+        const seedFlag = `saferoute_seeded_alerts_${user.uid}`;
+        if (
+          items.length < 3 &&
+          !autoSeedTriggered &&
+          !localStorage.getItem(seedFlag)
+        ) {
+          autoSeedTriggered = true;
+          localStorage.setItem(seedFlag, '1');
+          void seedStarterCommunityAlerts(user, items);
+        }
       },
       (err) => {
         console.warn('Safety reports Firestore fallback:', err);
@@ -358,22 +371,26 @@ export async function createSafetyReport(
   },
 ): Promise<void> {
   if (isFirebaseConfigured && db && !user.isDemo) {
-    await addDoc(collection(db, 'safetyReports'), {
-      reporterId: user.uid,
-      reporterName: user.displayName.slice(0, 80),
-      category: input.category,
-      severity: input.severity,
-      title: input.title.trim().slice(0, 120),
-      description: input.description.trim().slice(0, 1000),
-      latitude: input.latitude,
-      longitude: input.longitude,
-      address: input.address.trim().slice(0, 200),
-      status: 'active',
-      confirmations: 1,
-      confirmedBy: [user.uid],
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    try {
+      await addDoc(collection(db, 'safetyReports'), {
+        reporterId: user.uid,
+        reporterName: (user.displayName.trim() || 'SafeRoute Traveler').slice(0, 80),
+        category: input.category,
+        severity: input.severity,
+        title: input.title.trim().slice(0, 120),
+        description: input.description.trim().slice(0, 1000),
+        latitude: input.latitude,
+        longitude: input.longitude,
+        address: input.address.trim().slice(0, 200),
+        status: 'active',
+        confirmations: 1,
+        confirmedBy: [user.uid],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      throw new Error(formatFirestoreError(err, 'safety report'));
+    }
     return;
   }
 
@@ -397,6 +414,53 @@ export async function createSafetyReport(
     updatedAtMs: now,
   };
   writeLocal(STORAGE_KEYS.reports, [next, ...current]);
+}
+
+export async function seedStarterCommunityAlerts(
+  user: UserProfile,
+  existing: SafetyReport[] = [],
+): Promise<number> {
+  const existingTitles = new Set(
+    existing.map((r) => r.title.trim().toLowerCase()),
+  );
+  const toAdd = DEMO_REPORTS.filter(
+    (r) => !existingTitles.has(r.title.trim().toLowerCase()),
+  );
+  if (toAdd.length === 0) return 0;
+
+  if (isFirebaseConfigured && db && !user.isDemo) {
+    let added = 0;
+    for (const item of toAdd) {
+      await addDoc(collection(db, 'safetyReports'), {
+        reporterId: user.uid,
+        reporterName: item.reporterName.slice(0, 80),
+        category: item.category,
+        severity: item.severity,
+        title: item.title.slice(0, 120),
+        description: item.description.slice(0, 1000),
+        latitude: item.latitude,
+        longitude: item.longitude,
+        address: item.address.slice(0, 200),
+        status: 'active',
+        confirmations: 1,
+        confirmedBy: [user.uid],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      added += 1;
+    }
+    return added;
+  }
+
+  const current = readLocal<SafetyReport[]>(STORAGE_KEYS.reports, DEMO_REPORTS);
+  const currentTitles = new Set(current.map((r) => r.title.trim().toLowerCase()));
+  const missingLocal = DEMO_REPORTS.filter(
+    (r) => !currentTitles.has(r.title.trim().toLowerCase()),
+  );
+  if (missingLocal.length > 0) {
+    writeLocal(STORAGE_KEYS.reports, [...missingLocal, ...current]);
+  }
+  return missingLocal.length;
 }
 
 export async function confirmSafetyReport(
