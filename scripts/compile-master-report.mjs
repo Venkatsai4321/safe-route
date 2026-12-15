@@ -93,6 +93,18 @@ async function compile() {
     });
   }
 
+  const vulnJson = readJsonSafe(path.join(artifactsDir, 'vulnerability', 'results.json'));
+  if (vulnJson) {
+    suites.push({
+      name: 'Vulnerability Tests — Security & SAST',
+      total: vulnJson.total || 0,
+      passed: vulnJson.passed || 0,
+      failed: vulnJson.failed || 0,
+      passRate: `${vulnJson.passRate ?? 0}%`,
+      cases: vulnJson.cases || [],
+    });
+  }
+
   const totals = suites.reduce(
     (acc, s) => ({
       total: acc.total + s.total,

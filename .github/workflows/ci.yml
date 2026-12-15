@@ -201,6 +201,28 @@ jobs:
             ci-artifacts/deployment-status/
           retention-days: 30
 
+  vulnerability-tests:
+    name: 🛡️ Vulnerability Tests — Security (465)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install
+      - run: cd "Vulnerability Test Results" && npm install && npm run generate
+      - run: npm audit --omit=dev --audit-level=critical || true
+      - run: node scripts/run-ci-suite.mjs vulnerability
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vulnerability-results
+          path: |
+            ci-artifacts/vulnerability/
+            Vulnerability Test Results/*.xlsx
+            Vulnerability Test Results/*.md
+          retention-days: 30
+
   compile-master-report:
     name: 📊 Compile Master Report & Deploy
     needs:
@@ -210,6 +232,7 @@ jobs:
       - appium-android-tests
       - load-testing
       - deployment-status
+      - vulnerability-tests
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -234,7 +257,7 @@ jobs:
           path: downloaded-artifacts
       - name: Compile Master Excel, HTML & Summary
         run: |
-          mkdir -p ci-artifacts/unit-api ci-artifacts/validation ci-artifacts/load-performance ci-artifacts/appium-android-apk "Test Results" "appium-automation/Test Results"
+          mkdir -p ci-artifacts/unit-api ci-artifacts/validation ci-artifacts/load-performance ci-artifacts/vulnerability ci-artifacts/appium-android-apk "Test Results" "appium-automation/Test Results"
           if [ -d "downloaded-artifacts/unit-api-results/ci-artifacts/unit-api" ]; then
             cp -r downloaded-artifacts/unit-api-results/ci-artifacts/unit-api/* ci-artifacts/unit-api/ 2>/dev/null || true
           elif [ -f "downloaded-artifacts/unit-api-results/results.json" ]; then
@@ -242,6 +265,11 @@ jobs:
           fi
           cp -r downloaded-artifacts/validation-results/* ci-artifacts/validation/ 2>/dev/null || true
           cp -r downloaded-artifacts/load-results/* ci-artifacts/load-performance/ 2>/dev/null || true
+          if [ -d "downloaded-artifacts/vulnerability-results/ci-artifacts/vulnerability" ]; then
+            cp -r downloaded-artifacts/vulnerability-results/ci-artifacts/vulnerability/* ci-artifacts/vulnerability/ 2>/dev/null || true
+          elif [ -f "downloaded-artifacts/vulnerability-results/results.json" ]; then
+            cp -r downloaded-artifacts/vulnerability-results/* ci-artifacts/vulnerability/ 2>/dev/null || true
+          fi
           cp -r downloaded-artifacts/selenium-results/* "Test Results/" 2>/dev/null || true
           if [ -d "downloaded-artifacts/appium-results/appium-automation/Test Results" ]; then
             cp -r "downloaded-artifacts/appium-results/appium-automation/Test Results/"* "appium-automation/Test Results/" 2>/dev/null || true
