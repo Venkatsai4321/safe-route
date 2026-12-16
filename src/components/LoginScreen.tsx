@@ -52,15 +52,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     e.preventDefault();
     setError(null);
     setSuccessMessage(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (mode === 'register' && !displayName.trim()) {
+      setError('Please enter your full name.');
+      return;
+    }
+
     setLoading(true);
     try {
       if (mode === 'login') {
-        await signInUser(email, password);
+        await signInUser(trimmedEmail, password);
       } else {
-        if (!displayName.trim()) {
-          throw new Error('Please enter your full name.');
-        }
-        await registerUser(displayName, email, password, phone);
+        await registerUser(displayName, trimmedEmail, password, phone);
         setPassword('');
         setMode('login');
         setSuccessMessage(
@@ -246,6 +258,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             <form
               onSubmit={handleSubmit}
+              noValidate
               style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
             >
               {mode === 'register' && (

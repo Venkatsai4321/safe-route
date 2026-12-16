@@ -99,10 +99,15 @@ function formatAuthError(err: unknown): string {
       return 'Invalid email or password, or account not created yet. Try Create Account.';
     case 'auth/email-already-in-use':
       return 'This email is already registered. Switch to Sign In.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
     case 'auth/operation-not-allowed':
+    case 'auth/configuration-not-found':
       return 'Email/Password sign-in is not enabled in Firebase Console yet. Enable it under Authentication -> Sign-in method.';
     case 'auth/weak-password':
       return 'Password must be at least 6 characters.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/network-request-failed':
       return 'Network error reaching Firebase. Check your internet connection.';
     default:
@@ -231,26 +236,37 @@ export async function registerUser(
   phone: string,
 ): Promise<void> {
   if (!isFirebaseConfigured || !auth || !db) {
-    throw new Error('Firebase config missing. Use Demo Mode or add .env Firebase keys.');
+    throw new Error('Firebase configuration missing. Check firebase.ts or .env keys.');
   }
+  const cleanName = displayName.trim().slice(0, 80);
+  const cleanEmail = email.trim().slice(0, 254);
+  const cleanPhone = phone.trim().slice(0, 30);
+
   suppressAuthDuringRegistration = true;
   try {
     const cred = await createUserWithEmailAndPassword(
       auth,
-      email.trim(),
+      cleanEmail,
       password,
     );
-    await updateProfile(cred.user, { displayName: displayName.trim() });
     try {
-      await setDoc(doc(db, 'users', cred.user.uid), {
-        uid: cred.user.uid,
-        displayName: displayName.trim(),
-        email: email.trim(),
-        phone: phone.trim(),
-        activeTripId: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await updateProfile(cred.user, { displayName: cleanName });
+    } catch (err) {
+      console.warn('Profile display name update skipped:', err);
+    }
+    try {
+      await Promise.race([
+        setDoc(doc(db, 'users', cred.user.uid), {
+          uid: cred.user.uid,
+          displayName: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone,
+          activeTripId: null,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 3500)),
+      ]);
     } catch (err) {
       console.warn('Could not create Firestore user document yet:', err);
     }
