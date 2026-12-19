@@ -62,12 +62,22 @@ Set-Location $PSScriptRoot
 npm run android:sync
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-# 6. Install debug APK via Gradle and launch on USB device
+# 6. Build debug APK, install on USB device (or push to Downloads fallback), and launch
 Set-Location (Join-Path $PSScriptRoot "android")
-.\gradlew.bat installDebug
+.\gradlew.bat assembleDebug
 $gradleExit = $LASTEXITCODE
 Set-Location $PSScriptRoot
 if ($gradleExit -ne 0) { exit $gradleExit }
+
+$apkPath = Join-Path $PSScriptRoot "android\app\build\outputs\apk\debug\app-debug.apk"
+Write-Host "Installing APK onto USB Android device..." -ForegroundColor Cyan
+& adb install -r -t $apkPath
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "USB direct install was blocked on device (enable Developer Options -> Install via USB). Copying APK to /sdcard/Download/SafeRoute.apk..." -ForegroundColor Yellow
+  & adb push $apkPath /sdcard/Download/SafeRoute.apk
+  Write-Host "Open Files -> Downloads -> SafeRoute.apk on your phone to finish installing." -ForegroundColor Yellow
+  exit 1
+}
 
 Write-Host "Launching SafeRoute (com.saferoute.app) on your Android device..." -ForegroundColor Green
 & adb shell monkey -p com.saferoute.app -c android.intent.category.LAUNCHER 1

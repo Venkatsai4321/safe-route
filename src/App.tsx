@@ -57,6 +57,7 @@ import {
   openExternalUri,
   placePhoneCall,
   showLocalAlertNotification,
+  subscribeAppResume,
   triggerSosHaptics,
   watchLiveLocation,
 } from './services/platformService';
@@ -143,11 +144,17 @@ export const App: React.FC = () => {
     void initNativeShell();
     void refreshGps();
 
+    const unsubResume = subscribeAppResume(() => {
+      void refreshGps();
+    });
     const unsubAuth = subscribeAuthUser((nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
     });
-    return unsubAuth;
+    return () => {
+      unsubResume();
+      unsubAuth();
+    };
   }, []);
 
   useEffect(() => {
@@ -232,7 +239,7 @@ export const App: React.FC = () => {
       }
 
       const now = Date.now();
-      if (now - lastTripSyncRef.current > 8000) {
+      if (now - lastTripSyncRef.current > 2000) {
         lastTripSyncRef.current = now;
         void updateTripLocation(user, activeTrip.id, coords);
       }

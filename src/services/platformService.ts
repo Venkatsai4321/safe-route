@@ -1,3 +1,4 @@
+import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Geolocation } from '@capacitor/geolocation';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
@@ -24,6 +25,41 @@ export async function initNativeShell(): Promise<void> {
   } catch {
     // Ignore on platforms where StatusBar plugin is unavailable
   }
+}
+
+export function subscribeAppResume(onResume: () => void): () => void {
+  const onVis = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      onResume();
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVis);
+  }
+
+  let nativeRemoved = false;
+  let removeNative: (() => void) | null = null;
+  if (Capacitor.isNativePlatform()) {
+    void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) onResume();
+    }).then((handle) => {
+      if (nativeRemoved) {
+        void handle.remove();
+      } else {
+        removeNative = () => {
+          void handle.remove();
+        };
+      }
+    });
+  }
+
+  return () => {
+    nativeRemoved = true;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVis);
+    }
+    removeNative?.();
+  };
 }
 
 export interface LocationResult {

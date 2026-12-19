@@ -377,7 +377,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 type="submit"
                 className="btn btn-primary"
                 disabled={loading}
-                style={{ marginTop: 4 }}
+                style={{
+                  marginTop: 4,
+                  background: loading ? '#64748b' : '#2563eb',
+                  color: '#ffffff',
+                }}
               >
                 {loading
                   ? 'Please wait...'

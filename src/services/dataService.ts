@@ -171,7 +171,7 @@ export function subscribeAuthUser(
         const snap = await Promise.race([
           getDoc(userRef),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Firestore timeout')), 3500),
+            setTimeout(() => reject(new Error('Firestore timeout')), 2500),
           ),
         ]);
         if (snap.exists()) {
@@ -197,7 +197,10 @@ export function subscribeAuthUser(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
-        await setDoc(userRef, profile);
+        await Promise.race([
+          setDoc(userRef, profile),
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ]);
       } catch (err) {
         console.warn('Firestore profile sync skipped:', err);
       }
@@ -220,10 +223,19 @@ export function subscribeAuthUser(
 
 export async function signInUser(email: string, password: string): Promise<void> {
   if (!isFirebaseConfigured || !auth) {
-    throw new Error('Firebase config missing. Use Demo Mode or add .env Firebase keys.');
+    throw new Error('Firebase configuration missing. Check firebase.ts or .env keys.');
   }
+  const firebaseAuth = auth;
   try {
-    await signInWithEmailAndPassword(auth, email.trim(), password);
+    await Promise.race([
+      signInWithEmailAndPassword(firebaseAuth, email.trim(), password),
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () => reject(new Error('Sign in timed out. Check your internet connection and try again.')),
+          12000,
+        ),
+      ),
+    ]);
   } catch (err) {
     throw new Error(formatAuthError(err));
   }
@@ -244,11 +256,15 @@ export async function registerUser(
 
   suppressAuthDuringRegistration = true;
   try {
-    const cred = await createUserWithEmailAndPassword(
-      auth,
-      cleanEmail,
-      password,
-    );
+    const cred = await Promise.race([
+      createUserWithEmailAndPassword(auth, cleanEmail, password),
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () => reject(new Error('Account creation timed out. Check your internet connection and try again.')),
+          12000,
+        ),
+      ),
+    ]);
     try {
       await updateProfile(cred.user, { displayName: cleanName });
     } catch (err) {
@@ -271,7 +287,10 @@ export async function registerUser(
       console.warn('Could not create Firestore user document yet:', err);
     }
     // Sign out immediately so the user returns to the Sign In screen before entering the Dashboard.
-    await signOut(auth);
+    await Promise.race([
+      signOut(auth),
+      new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+    ]);
   } catch (err) {
     throw new Error(formatAuthError(err));
   } finally {
