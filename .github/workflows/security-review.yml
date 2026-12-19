@@ -1,0 +1,96 @@
+name: Security Review & Load Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: read
+
+jobs:
+  security-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install & Build App + Cloud Functions
+        run: |
+          npm install
+          npm run build
+          cd functions && npm install && npm run build
+
+      - name: Dependency Review (PRs)
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+        continue-on-error: true
+
+      - name: Run Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run Trivy Vulnerability Scan (Fail only on CRITICAL)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL'
+          exit-code: '1'
+          ignore-unfixed: true
+
+      - name: Run Trivy Informational Scan (HIGH/MEDIUM)
+        uses: aquasecurity/trivy-action@master
+        continue-on-error: true
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'HIGH,MEDIUM'
+          exit-code: '0'
+
+      - name: Run Semgrep SAST Scan
+        uses: semgrep/semgrep-action@v1
+        continue-on-error: true
+        with:
+          config: >-
+            p/typescript
+            p/react
+            p/owasp-top-ten
+
+      - name: Generate Security Excel Workbooks
+        run: |
+          cd "Vulnerability Test Results"
+          npm install
+          npm run generate
+
+      - name: Run Baseline Load Check (Artillery Smoke)
+        continue-on-error: true
+        run: |
+          BASE_URL="https://${{ github.repository_owner }}.github.io/safe-route/"
+          curl -sfI "$BASE_URL" && npx -y artillery@latest quick --count 20 --num 5 "$BASE_URL" || echo "Live URL not deployed yet; load script ready in Vulnerability Test Results/"
+
+      - name: Upload Security & Performance Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulnerability-test-results
+          path: Vulnerability Test Results/
+          retention-days: 30
+
+      - name: Publish Security Summary
+        if: always()
+        run: |
+          cat "Vulnerability Test Results/executive-summary.md" >> "$GITHUB_STEP_SUMMARY"

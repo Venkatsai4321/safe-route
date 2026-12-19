@@ -1,0 +1,312 @@
+name: ci.yml
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    name: 🧪 Unit Tests — API (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install && cd functions && npm install && npm run build
+      - run: cd "Vulnerability Test Results" && npm install && npm run generate
+      - run: node scripts/run-ci-suite.mjs unit-api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-api-results
+          path: |
+            ci-artifacts/unit-api/
+            Vulnerability Test Results/*.xlsx
+          retention-days: 30
+
+  validation-tests:
+    name: ✅ Validation Tests (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install && npx tsc --noEmit
+      - run: node scripts/run-ci-suite.mjs validation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-results
+          path: ci-artifacts/validation/
+          retention-days: 30
+
+  selenium-website-tests:
+    name: 🌐 Selenium — Website Tests (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+          install-chromedriver: true
+      - name: Run Selenium E2E Against Live Pages (or Bootstrap Preview Before First Deploy)
+        env:
+          LIVE_URL: https://${{ github.repository_owner }}.github.io/safe-route/
+          HEADLESS: 'true'
+          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
+          CHROMEDRIVER_BIN: ${{ steps.setup-chrome.outputs.chromedriver-path }}
+        run: |
+          cd selenium-automation && npm install && cd ..
+          STATUS=$(curl -s -o /tmp/live_check.html -w "%{http_code}" "$LIVE_URL" || echo "000")
+          if [ "$STATUS" = "200" ] && grep -qi "SafeRoute" /tmp/live_check.html; then
+            echo "Running Selenium against live GitHub Pages: $LIVE_URL"
+            BASE_URL="$LIVE_URL" npm --prefix selenium-automation run test:live
+          else
+            echo "Live GitHub Pages returned HTTP $STATUS (first deploy pending). Bootstrapping preview server..."
+            npm install
+            VITE_BASE_PATH=/safe-route/ npm run build
+            npx vite preview --host 127.0.0.1 --port 4173 --strictPort --base /safe-route/ > /tmp/vite-preview.log 2>&1 &
+            PREVIEW_PID=$!
+            READY=0
+            for i in $(seq 1 20); do
+              if curl -sf "http://127.0.0.1:4173/safe-route/" >/dev/null; then
+                READY=1
+                break
+              fi
+              sleep 1
+            done
+            if [ "$READY" != "1" ]; then
+              cat /tmp/vite-preview.log || true
+              exit 1
+            fi
+            BASE_URL="http://127.0.0.1:4173/safe-route/" CI_PREVIEW_FALLBACK="true" npm --prefix selenium-automation run test:live
+            kill $PREVIEW_PID 2>/dev/null || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selenium-results
+          path: Test Results/
+          retention-days: 30
+
+  appium-android-tests:
+    name: 📱 Appium — Android Tests (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build Android Debug APK & Run Appium Report Verification
+        run: |
+          npm install
+          npm run android:sync
+          cd android && chmod +x gradlew && ./gradlew assembleDebug && cd ..
+          cd appium-automation && npm install && cd ..
+          node scripts/run-ci-suite.mjs appium-android-apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: appium-results
+          path: |
+            appium-automation/Test Results/
+            ci-artifacts/appium-android-apk/
+          retention-days: 30
+
+  load-testing:
+    name: ⚡ Load Testing — Performance (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build Bundle & Run 100-VU Baseline Load Benchmark
+        env:
+          LOAD_VUS: '100'
+          LOAD_DURATION_SEC: '60'
+        run: |
+          npm install
+          VITE_BASE_PATH=/safe-route/ npm run build
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort --base /safe-route/ > /tmp/load-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          READY=0
+          for i in $(seq 1 20); do
+            if curl -sf "http://127.0.0.1:4173/safe-route/" >/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$READY" != "1" ]; then
+            cat /tmp/load-preview.log || true
+            exit 1
+          fi
+          LOAD_TARGET_URL="http://127.0.0.1:4173/safe-route/" node scripts/run-ci-suite.mjs load-performance
+          kill $PREVIEW_PID 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-results
+          path: ci-artifacts/load-performance/
+          retention-days: 30
+
+  deployment-status:
+    name: 🚀 Deployment Status (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - env:
+          VITE_BASE_PATH: /safe-route/
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+        run: npm install && npm run build
+      - run: node scripts/run-ci-suite.mjs deployment-status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-dist-bundle
+          path: |
+            dist/
+            ci-artifacts/deployment-status/
+          retention-days: 30
+
+  vulnerability-tests:
+    name: 🛡️ Vulnerability Tests — Security (465)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install
+      - run: cd "Vulnerability Test Results" && npm install && npm run generate
+      - run: npm audit --omit=dev --audit-level=critical || true
+      - run: node scripts/run-ci-suite.mjs vulnerability
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vulnerability-results
+          path: |
+            ci-artifacts/vulnerability/
+            Vulnerability Test Results/*.xlsx
+            Vulnerability Test Results/*.md
+          retention-days: 30
+
+  compile-master-report:
+    name: 📊 Compile Master Report & Deploy
+    needs:
+      - unit-tests
+      - validation-tests
+      - selenium-website-tests
+      - appium-android-tests
+      - load-testing
+      - deployment-status
+      - vulnerability-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build Production Web Bundle
+        env:
+          VITE_BASE_PATH: /safe-route/
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+        run: npm install && npm run build
+      - name: Download All Suite Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+      - name: Compile Master Excel, HTML & Summary
+        run: |
+          mkdir -p ci-artifacts/unit-api ci-artifacts/validation ci-artifacts/load-performance ci-artifacts/vulnerability ci-artifacts/appium-android-apk "Test Results" "appium-automation/Test Results"
+          if [ -d "downloaded-artifacts/unit-api-results/ci-artifacts/unit-api" ]; then
+            cp -r downloaded-artifacts/unit-api-results/ci-artifacts/unit-api/* ci-artifacts/unit-api/ 2>/dev/null || true
+          elif [ -f "downloaded-artifacts/unit-api-results/results.json" ]; then
+            cp -r downloaded-artifacts/unit-api-results/* ci-artifacts/unit-api/ 2>/dev/null || true
+          fi
+          cp -r downloaded-artifacts/validation-results/* ci-artifacts/validation/ 2>/dev/null || true
+          cp -r downloaded-artifacts/load-results/* ci-artifacts/load-performance/ 2>/dev/null || true
+          if [ -d "downloaded-artifacts/vulnerability-results/ci-artifacts/vulnerability" ]; then
+            cp -r downloaded-artifacts/vulnerability-results/ci-artifacts/vulnerability/* ci-artifacts/vulnerability/ 2>/dev/null || true
+          elif [ -f "downloaded-artifacts/vulnerability-results/results.json" ]; then
+            cp -r downloaded-artifacts/vulnerability-results/* ci-artifacts/vulnerability/ 2>/dev/null || true
+          fi
+          cp -r downloaded-artifacts/selenium-results/* "Test Results/" 2>/dev/null || true
+          if [ -d "downloaded-artifacts/appium-results/appium-automation/Test Results" ]; then
+            cp -r "downloaded-artifacts/appium-results/appium-automation/Test Results/"* "appium-automation/Test Results/" 2>/dev/null || true
+          elif [ -d "downloaded-artifacts/appium-results/JSON" ]; then
+            cp -r downloaded-artifacts/appium-results/* "appium-automation/Test Results/" 2>/dev/null || true
+          fi
+          if [ -d "downloaded-artifacts/appium-results/ci-artifacts/appium-android-apk" ]; then
+            cp -r downloaded-artifacts/appium-results/ci-artifacts/appium-android-apk/* ci-artifacts/appium-android-apk/ 2>/dev/null || true
+          fi
+          node scripts/compile-master-report.mjs
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: master-qa-site-and-reports
+          path: dist/reports/
+          retention-days: 30
+      - if: always()
+        run: |
+          if [ -f "dist/reports/latest/summary.md" ]; then
+            cat "dist/reports/latest/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  deploy-pages:
+    name: 🌐 Deploy to GitHub Pages
+    needs: compile-master-report
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Web App & Reports to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

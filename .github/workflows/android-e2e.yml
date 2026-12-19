@@ -1,0 +1,99 @@
+name: Android Appium E2E & Report Publishing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  android-appium-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stage 1 - Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Stage 2 - Setup Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Stage 3 & 4 - Setup Android SDK & Build Web + APK
+        run: |
+          npm install
+          npm run android:sync
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Stage 6-11 - Start Emulator, Appium & Run E2E Suite
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            npm install -g appium
+            appium driver install uiautomator2
+            appium --address 127.0.0.1 --port 4723 --relaxed-security > /tmp/appium.log 2>&1 &
+            for i in $(seq 1 20); do
+              if curl -sf http://127.0.0.1:4723/status; then
+                echo "Appium server ready!"
+                break
+              fi
+              sleep 2
+            done
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            cd appium-automation
+            npm install
+            npm run test:android
+
+      - name: Capture Device Logcat & Appium Logs
+        if: always()
+        run: |
+          mkdir -p "appium-automation/Test Results/Logs"
+          cp /tmp/appium.log "appium-automation/Test Results/Logs/appium-server.log" 2>/dev/null || true
+          adb logcat -d > "appium-automation/Test Results/Logs/android-logcat.log" 2>/dev/null || true
+
+      - name: Stage 18 - Upload Android Test Results Artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-appium-e2e-results
+          path: appium-automation/Test Results/
+          retention-days: 30
+
+      - name: Stage 19 & 20 - Prepare Latest & Historical Reports
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          mkdir -p gh-pages-reports/reports/latest
+          mkdir -p "gh-pages-reports/reports/history/build-${{ github.run_number }}"
+          cp -r "appium-automation/Test Results/"* gh-pages-reports/reports/latest/ 2>/dev/null || true
+          cp -r "appium-automation/Test Results/"* "gh-pages-reports/reports/history/build-${{ github.run_number }}/" 2>/dev/null || true
+
+      - name: Publish Reports Artifact for History
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-historical-reports-build-${{ github.run_number }}
+          path: gh-pages-reports/
+          retention-days: 30
+
+      - name: Stage 21 - Publish Android E2E Summary
+        if: always()
+        run: |
+          if [ -f "appium-automation/Test Results/Summary/summary.md" ]; then
+            cat "appium-automation/Test Results/Summary/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "# Android Appium E2E failed before summary generation" >> "$GITHUB_STEP_SUMMARY"
+          fi
